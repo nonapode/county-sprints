@@ -8,9 +8,7 @@ use crate::model::DetectedCrossing;
 
 pub fn hash_token(token: &str) -> Vec<u8> {
     let mut hasher = Sha256::new();
-
     hasher.update(token.as_bytes());
-
     hasher.finalize().to_vec()
 }
 
@@ -19,10 +17,7 @@ pub async fn create_session(db: &PgPool, athlete_id: i64, token: &str) -> Result
 
     sqlx::query(
         r#"
-        INSERT INTO sessions (
-            token_hash,
-            athlete_id
-        )
+        INSERT INTO sessions (token_hash, athlete_id)
         VALUES ($1, $2)
         "#,
     )
@@ -39,12 +34,9 @@ pub async fn athlete_for_session(db: &PgPool, token: &str) -> Result<Option<(i64
 
     let row = sqlx::query(
         r#"
-        SELECT
-            a.id,
-            a.display_name
+        SELECT a.id, a.display_name
         FROM sessions s
-        JOIN athletes a
-          ON a.id = s.athlete_id
+        JOIN athletes a ON a.id = s.athlete_id
         WHERE s.token_hash = $1
         "#,
     )
@@ -56,7 +48,6 @@ pub async fn athlete_for_session(db: &PgPool, token: &str) -> Result<Option<(i64
 
     if let Some(row) = row {
         let id: i64 = row.try_get("id")?;
-
         let name: String = row.try_get("display_name")?;
 
         sqlx::query(
@@ -105,17 +96,8 @@ pub async fn ensure_activity(
             activity_json,
             processed_at
         )
-        VALUES (
-            $1,
-            $2,
-            $3,
-            $4,
-            NULL
-        )
-        ON CONFLICT (
-            athlete_id,
-            intervals_activity_id
-        )
+        VALUES ($1, $2, $3, $4, NULL)
+        ON CONFLICT (athlete_id, intervals_activity_id)
         DO UPDATE SET
             start_time = EXCLUDED.start_time,
             activity_json = EXCLUDED.activity_json,
@@ -131,7 +113,6 @@ pub async fn ensure_activity(
     .await?;
 
     use sqlx::Row;
-
     Ok(row.try_get("id")?)
 }
 
@@ -173,10 +154,7 @@ pub async fn save_crossing(
             $1,
             $2,
             $3,
-            ST_SetSRID(
-                ST_MakePoint($4, $5),
-                4326
-            ),
+            ST_SetSRID(ST_MakePoint($4, $5), 4326),
             $6,
             $7,
             $8
@@ -211,6 +189,17 @@ pub async fn mark_activity_processed(
     .bind(activity_id)
     .execute(&mut **tx)
     .await?;
+
+    Ok(())
+}
+
+pub async fn delete_session(db: &PgPool, token: &str) -> Result<()> {
+    let hash = hash_token(token);
+
+    sqlx::query("DELETE FROM sessions WHERE token_hash = $1")
+        .bind(&hash)
+        .execute(db)
+        .await?;
 
     Ok(())
 }
