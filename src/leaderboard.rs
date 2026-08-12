@@ -1,8 +1,5 @@
 use anyhow::Result;
-use axum::{
-    extract::State,
-    Json,
-};
+use axum::{Json, extract::State};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use sqlx::PgPool;
@@ -15,22 +12,17 @@ use crate::{
 pub async fn api(
     State(state): State<AppState>,
 ) -> Result<Json<Vec<LeaderboardGroup>>, (axum::http::StatusCode, String)> {
-    build(&state.db)
-        .await
-        .map(Json)
-        .map_err(|error| {
-            tracing::error!(%error, "leaderboard query failed");
+    build(&state.db).await.map(Json).map_err(|error| {
+        tracing::error!(%error, "leaderboard query failed");
 
-            (
-                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                error.to_string(),
-            )
-        })
+        (
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            error.to_string(),
+        )
+    })
 }
 
-pub async fn build(
-    db: &PgPool,
-) -> Result<Vec<LeaderboardGroup>> {
+pub async fn build(db: &PgPool) -> Result<Vec<LeaderboardGroup>> {
     let rows = sqlx::query(
         r#"
         WITH bucketed AS (
@@ -110,21 +102,17 @@ pub async fn build(
     let mut groups: Vec<LeaderboardGroup> = Vec::new();
 
     for row in rows {
-        let bucket_start: DateTime<Utc> =
-            row.try_get("bucket_start")?;
+        let bucket_start: DateTime<Utc> = row.try_get("bucket_start")?;
 
-        let from_county: String =
-            row.try_get("from_county")?;
+        let from_county: String = row.try_get("from_county")?;
 
-        let to_county: String =
-            row.try_get("to_county")?;
+        let to_county: String = row.try_get("to_county")?;
 
-        let group_index =
-            groups.iter().position(|group| {
-                group.bucket_start == bucket_start
-                    && group.from_county == from_county
-                    && group.to_county == to_county
-            });
+        let group_index = groups.iter().position(|group| {
+            group.bucket_start == bucket_start
+                && group.from_county == from_county
+                && group.to_county == to_county
+        });
 
         let index = match group_index {
             Some(index) => index,
@@ -141,35 +129,30 @@ pub async fn build(
             }
         };
 
-        let rank: i64 =
-            row.try_get("rank")?;
+        let rank: i64 = row.try_get("rank")?;
 
-        let athlete: String =
-            row.try_get("display_name")?;
+        let athlete: String = row.try_get("display_name")?;
 
-        let crossing_time: DateTime<Utc> =
-            row.try_get("crossing_time")?;
+        let crossing_time: DateTime<Utc> = row.try_get("crossing_time")?;
 
-        let activity_id: String =
-            row.try_get("intervals_activity_id")?;
+        let activity_id: String = row.try_get("intervals_activity_id")?;
 
-        let interval: Option<Value> =
-            row.try_get("intervals_interval")?;
+        let interval: Option<Value> = row.try_get("intervals_interval")?;
 
-        let interval_id =
-            interval.as_ref()
-                .and_then(|v| v.get("id"))
-                .and_then(Value::as_i64);
+        let interval_id = interval
+            .as_ref()
+            .and_then(|v| v.get("id"))
+            .and_then(Value::as_i64);
 
-        let average_watts =
-            interval.as_ref()
-                .and_then(|v| v.get("average_watts"))
-                .and_then(Value::as_f64);
+        let average_watts = interval
+            .as_ref()
+            .and_then(|v| v.get("average_watts"))
+            .and_then(Value::as_f64);
 
-        let average_heartrate =
-            interval.as_ref()
-                .and_then(|v| v.get("average_heartrate"))
-                .and_then(Value::as_f64);
+        let average_heartrate = interval
+            .as_ref()
+            .and_then(|v| v.get("average_heartrate"))
+            .and_then(Value::as_f64);
 
         let row_data = LeaderboardRow {
             rank,
@@ -182,16 +165,12 @@ pub async fn build(
 
             activity_id: activity_id.clone(),
 
-            activity_url: format!(
-                "https://intervals.icu/activities/{}",
-                activity_id
-            ),
+            activity_url: format!("https://intervals.icu/activities/{}", activity_id),
 
             interval_url: interval_id.map(|id| {
                 format!(
                     "https://intervals.icu/activities/{}?interval={}",
-                    activity_id,
-                    id
+                    activity_id, id
                 )
             }),
 

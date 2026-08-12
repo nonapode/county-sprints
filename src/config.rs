@@ -1,15 +1,19 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
+use std::env;
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Config {
     pub database_url: String,
     pub bind_address: String,
 
     pub intervals_base_url: String,
-    pub intervals_client_id: String,
-    pub intervals_client_secret: String,
-    pub intervals_redirect_uri: String,
-    pub intervals_webhook_secret: String,
+    pub intervals_api_key: Option<String>,
+    pub intervals_athlete_id: String,
+
+    pub intervals_client_id: Option<String>,
+    pub intervals_client_secret: Option<String>,
+    pub intervals_redirect_uri: Option<String>,
+    pub intervals_webhook_secret: Option<String>,
 
     pub cookie_secure: bool,
 }
@@ -18,24 +22,65 @@ impl Config {
     pub fn from_env() -> Result<Self> {
         dotenvy::dotenv().ok();
 
+        let database_url = required("DATABASE_URL")?;
+        let bind_address =
+            env::var("BIND_ADDRESS").unwrap_or_else(|_| "127.0.0.1:8080".to_string());
+
+        let intervals_base_url =
+            env::var("INTERVALS_BASE_URL").unwrap_or_else(|_| "https://intervals.icu".to_string());
+
+        let intervals_api_key = optional("INTERVALS_API_KEY");
+
+        let intervals_athlete_id =
+            env::var("INTERVALS_ATHLETE_ID").unwrap_or_else(|_| "0".to_string());
+
+        let intervals_client_id = optional("INTERVALS_CLIENT_ID");
+
+        let intervals_client_secret = optional("INTERVALS_CLIENT_SECRET");
+
+        let intervals_redirect_uri = optional("INTERVALS_REDIRECT_URI");
+
+        let intervals_webhook_secret = optional("INTERVALS_WEBHOOK_SECRET");
+
+        let cookie_secure = env::var("COOKIE_SECURE")
+            .unwrap_or_else(|_| "false".to_string())
+            .parse::<bool>()
+            .context("COOKIE_SECURE must be true or false")?;
+
         Ok(Self {
-            database_url: std::env::var("DATABASE_URL")?,
+            database_url,
+            bind_address,
 
-            bind_address: std::env::var("BIND_ADDRESS")
-                .unwrap_or_else(|_| "127.0.0.1:8080".into()),
+            intervals_base_url,
+            intervals_api_key,
+            intervals_athlete_id,
 
-            intervals_base_url: std::env::var("INTERVALS_BASE_URL")
-                .unwrap_or_else(|_| "https://intervals.icu".into()),
+            intervals_client_id,
+            intervals_client_secret,
+            intervals_redirect_uri,
+            intervals_webhook_secret,
 
-            intervals_client_id: std::env::var("INTERVALS_CLIENT_ID")?,
-            intervals_client_secret: std::env::var("INTERVALS_CLIENT_SECRET")?,
-            intervals_redirect_uri: std::env::var("INTERVALS_REDIRECT_URI")?,
-            intervals_webhook_secret: std::env::var("INTERVALS_WEBHOOK_SECRET")?,
-
-            cookie_secure: std::env::var("COOKIE_SECURE")
-                .unwrap_or_else(|_| "true".into())
-                .parse()
-                .unwrap_or(true),
+            cookie_secure,
         })
     }
+
+    pub fn require_api_key(&self) -> Result<&str> {
+        self.intervals_api_key
+            .as_deref()
+            .context("INTERVALS_API_KEY is not configured")
+    }
+}
+
+fn required(name: &str) -> Result<String> {
+    let value = env::var(name).with_context(|| format!("{name} is not configured"))?;
+
+    if value.trim().is_empty() {
+        anyhow::bail!("{name} is empty");
+    }
+
+    Ok(value)
+}
+
+fn optional(name: &str) -> Option<String> {
+    env::var(name).ok().filter(|value| !value.trim().is_empty())
 }

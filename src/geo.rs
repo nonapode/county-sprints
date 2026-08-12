@@ -4,19 +4,12 @@ use sqlx::PgPool;
 
 use crate::model::{DetectedCrossing, TrackPoint};
 
-pub fn interpolate_time(
-    a: DateTime<Utc>,
-    b: DateTime<Utc>,
-    fraction: f64,
-) -> DateTime<Utc> {
+pub fn interpolate_time(a: DateTime<Utc>, b: DateTime<Utc>, fraction: f64) -> DateTime<Utc> {
     let fraction = fraction.clamp(0.0, 1.0);
 
-    let duration_ms =
-        (b - a).num_milliseconds();
+    let duration_ms = (b - a).num_milliseconds();
 
-    a + Duration::milliseconds(
-        (duration_ms as f64 * fraction).round() as i64
-    )
+    a + Duration::milliseconds((duration_ms as f64 * fraction).round() as i64)
 }
 
 /// Detects all county crossings between two consecutive GPS samples.
@@ -132,26 +125,18 @@ pub async fn crossings_between(
             continue;
         }
 
-        let from_county_id: i64 =
-            row.try_get("from_id")?;
+        let from_county_id: i64 = row.try_get("from_id")?;
 
-        let to_county_id: i64 =
-            row.try_get("to_id")?;
+        let to_county_id: i64 = row.try_get("to_id")?;
 
-        let lon: f64 =
-            row.try_get("lon")?;
+        let lon: f64 = row.try_get("lon")?;
 
-        let lat: f64 =
-            row.try_get("lat")?;
+        let lat: f64 = row.try_get("lat")?;
 
         result.push(DetectedCrossing {
             track_index: a.index,
 
-            crossing_time: interpolate_time(
-                a.time,
-                b.time,
-                fraction,
-            ),
+            crossing_time: interpolate_time(a.time, b.time, fraction),
 
             lat,
             lon,
