@@ -232,7 +232,6 @@ pub async fn upsert_oauth_athlete(
     Ok(row.try_get("id")?)
 }
 
-
 /// Ensure that an athlete accessible through the current session exists
 /// locally so activities can reference it. The session credential itself is
 /// intentionally not stored here; callers continue to use their authenticated

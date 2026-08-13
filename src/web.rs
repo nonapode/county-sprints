@@ -728,7 +728,7 @@ function initLeaderboardElements(root){
 const leaderboardList=document.getElementById('leaderboard-list');
 if(leaderboardList){
   const status=document.getElementById('leaderboard-status'),sentinel=document.getElementById('leaderboard-sentinel'),groups=new Map();
-  let offset=0,loading=false,hasMore=true; const pageSize=50;
+  let offset=0,loading=false,hasMore=true; const pageSize=25;
   async function loadLeaderboard(){
     if(loading||!hasMore)return; loading=true;
     try{

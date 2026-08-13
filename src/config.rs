@@ -54,9 +54,7 @@ impl IntervalsRateLimiters {
                 .expect("Intervals IP limiter mutex poisoned");
 
             let next = match *last {
-                Some(previous) => {
-                    std::cmp::max(now, previous + IP_REQUEST_INTERVAL)
-                }
+                Some(previous) => std::cmp::max(now, previous + IP_REQUEST_INTERVAL),
                 None => now,
             };
 
@@ -183,15 +181,13 @@ impl Config {
 
             cookie_secure,
 
-            intervals_rate_limiters:
-                IntervalsRateLimiters::default(),
+            intervals_rate_limiters: IntervalsRateLimiters::default(),
         })
     }
 }
 
 fn required(name: &str) -> Result<String> {
-    let value = env::var(name)
-        .with_context(|| format!("{name} is not configured"))?;
+    let value = env::var(name).with_context(|| format!("{name} is not configured"))?;
 
     if value.trim().is_empty() {
         anyhow::bail!("{name} is empty");
@@ -201,9 +197,7 @@ fn required(name: &str) -> Result<String> {
 }
 
 fn optional(name: &str) -> Option<String> {
-    env::var(name)
-        .ok()
-        .filter(|value| !value.trim().is_empty())
+    env::var(name).ok().filter(|value| !value.trim().is_empty())
 }
 
 #[cfg(test)]
@@ -221,9 +215,7 @@ mod tests {
             limiters.wait_for_ip_slot().await;
         }
 
-        assert!(
-            Instant::now().duration_since(start) >= Duration::from_millis(190)
-        );
+        assert!(Instant::now().duration_since(start) >= Duration::from_millis(190));
     }
 
     #[tokio::test]
@@ -234,14 +226,10 @@ mod tests {
 
         let start = Instant::now();
         limiters.wait_for_caller("caller-a").await;
-        assert!(
-            Instant::now().duration_since(start) >= Duration::from_millis(70)
-        );
+        assert!(Instant::now().duration_since(start) >= Duration::from_millis(70));
 
         let start = Instant::now();
         limiters.wait_for_caller("caller-b").await;
-        assert!(
-            Instant::now().duration_since(start) < Duration::from_millis(40)
-        );
+        assert!(Instant::now().duration_since(start) < Duration::from_millis(40));
     }
 }

@@ -162,15 +162,11 @@ async fn sync_index(
     jar: axum_extra::extract::cookie::CookieJar,
 ) -> Result<Html<String>, (axum::http::StatusCode, String)> {
     let session = current_session_athlete(&state, &jar)
-    .await
-    .map_err(http_error)?;
-
-    let client =
-        IntervalsClient::with_api_key(state.config.clone(), session.access_token.clone());
-    let athletes = client
-        .athletes()
         .await
         .map_err(http_error)?;
+
+    let client = IntervalsClient::with_api_key(state.config.clone(), session.access_token.clone());
+    let athletes = client.athletes().await.map_err(http_error)?;
     let athletes = athletes
         .as_array()
         .ok_or_else(|| http_error(anyhow!("athletes response is not an array")))?;
@@ -310,13 +306,9 @@ async fn sync_athlete(
      */
     let client = IntervalsClient::with_api_key(state.config.clone(), session.access_token.clone());
 
-    let target_display_name = ensure_accessible_athlete(
-        &state,
-        &client,
-        &athlete_id,
-    )
-    .await
-    .map_err(http_error)?;
+    let target_display_name = ensure_accessible_athlete(&state, &client, &athlete_id)
+        .await
+        .map_err(http_error)?;
 
     let target_athlete_id = local_athlete(&state.db, &athlete_id)
         .await
@@ -770,13 +762,9 @@ async fn sync_import_activity(
 
     let client = IntervalsClient::with_api_key(state.config.clone(), session.access_token.clone());
 
-    ensure_accessible_athlete(
-        &state,
-        &client,
-        &athlete_id,
-    )
-    .await
-    .map_err(http_error)?;
+    ensure_accessible_athlete(&state, &client, &athlete_id)
+        .await
+        .map_err(http_error)?;
 
     match process_activity_with_client(
         state.clone(),
@@ -876,13 +864,9 @@ async fn sync_import_visible(
 
     let client = IntervalsClient::with_api_key(state.config.clone(), session.access_token.clone());
 
-    ensure_accessible_athlete(
-        &state,
-        &client,
-        &athlete_id,
-    )
-    .await
-    .map_err(http_error)?;
+    ensure_accessible_athlete(&state, &client, &athlete_id)
+        .await
+        .map_err(http_error)?;
 
     let target_athlete_id = local_athlete(&state.db, &athlete_id)
         .await
@@ -975,15 +959,12 @@ async fn ensure_accessible_athlete(
     client: &IntervalsClient,
     athlete_id: &str,
 ) -> Result<String> {
-    let athlete = client
-        .athlete(athlete_id)
-        .await
-        .with_context(|| {
-            format!(
-                "cannot access Intervals.icu athlete {} with current authentication token",
-                athlete_id
-            )
-        })?;
+    let athlete = client.athlete(athlete_id).await.with_context(|| {
+        format!(
+            "cannot access Intervals.icu athlete {} with current authentication token",
+            athlete_id
+        )
+    })?;
 
     let display_name = athlete
         .get("name")
@@ -992,12 +973,7 @@ async fn ensure_accessible_athlete(
         .unwrap_or(athlete_id)
         .to_string();
 
-    db::ensure_local_athlete(
-        &state.db,
-        athlete_id,
-        &display_name,
-    )
-    .await?;
+    db::ensure_local_athlete(&state.db, athlete_id, &display_name).await?;
 
     Ok(display_name)
 }

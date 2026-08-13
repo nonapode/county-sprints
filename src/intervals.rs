@@ -20,10 +20,7 @@ pub struct IntervalsClient {
 
 impl IntervalsClient {
     pub fn new(config: Config) -> Self {
-        let authentication = config
-            .intervals_api_key
-            .clone()
-            .map(Authentication::ApiKey);
+        let authentication = config.intervals_api_key.clone().map(Authentication::ApiKey);
 
         Self {
             client: Client::new(),
@@ -43,10 +40,7 @@ impl IntervalsClient {
 
     /// Create a client using an OAuth access token.
     /// Requests are authenticated with HTTP Bearer auth.
-    pub fn with_access_token(
-        config: Config,
-        access_token: impl Into<String>,
-    ) -> Self {
+    pub fn with_access_token(config: Config, access_token: impl Into<String>) -> Self {
         Self {
             client: Client::new(),
             config,
@@ -70,9 +64,7 @@ impl IntervalsClient {
                 .intervals_client_id
                 .clone()
                 .unwrap_or_else(|| token.clone())),
-            None => Err(anyhow!(
-                "Intervals.icu authentication is not configured"
-            )),
+            None => Err(anyhow!("Intervals.icu authentication is not configured")),
         }
     }
 
@@ -84,29 +76,17 @@ impl IntervalsClient {
         )
     }
 
-    fn authenticated(
-        &self,
-        request: reqwest::RequestBuilder,
-    ) -> Result<reqwest::RequestBuilder> {
+    fn authenticated(&self, request: reqwest::RequestBuilder) -> Result<reqwest::RequestBuilder> {
         match self.authentication.as_ref() {
-            Some(Authentication::ApiKey(token)) => {
-                Ok(request.basic_auth("API_KEY", Some(token)))
-            }
-            Some(Authentication::Bearer(token)) => {
-                Ok(request.bearer_auth(token))
-            }
-            None => Err(anyhow!(
-                "Intervals.icu authentication is not configured"
-            )),
+            Some(Authentication::ApiKey(token)) => Ok(request.basic_auth("API_KEY", Some(token))),
+            Some(Authentication::Bearer(token)) => Ok(request.bearer_auth(token)),
+            None => Err(anyhow!("Intervals.icu authentication is not configured")),
         }
     }
 
     async fn get_json(&self, url: String) -> Result<Value> {
         let caller = self.rate_limit_caller()?;
-        let limiters = self
-            .config
-            .intervals_rate_limiters
-            .clone();
+        let limiters = self.config.intervals_rate_limiters.clone();
 
         // Intervals.icu enforces an additional limit of ten calls/sec per
         // source IP. Pace every request start globally for this process.
@@ -126,10 +106,8 @@ impl IntervalsClient {
                 .context("Intervals.icu request failed")?;
 
             let status = response.status();
-            let retry_after =
-                parse_retry_after(response.headers().get("Retry-After"));
-            let rate_limit =
-                parse_rate_limit_headers(response.headers());
+            let retry_after = parse_retry_after(response.headers().get("Retry-After"));
+            let rate_limit = parse_rate_limit_headers(response.headers());
 
             if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
                 let body = response
@@ -173,11 +151,7 @@ impl IntervalsClient {
                 .context("cannot read Intervals.icu response")?;
 
             if !status.is_success() {
-                return Err(anyhow!(
-                    "Intervals.icu returned HTTP {}: {}",
-                    status,
-                    body
-                ));
+                return Err(anyhow!("Intervals.icu returned HTTP {}: {}", status, body));
             }
 
             tracing::debug!(
@@ -190,12 +164,7 @@ impl IntervalsClient {
             );
 
             return serde_json::from_str(&body)
-                .with_context(|| {
-                    format!(
-                        "invalid JSON returned by Intervals.icu: {}",
-                        body
-                    )
-                });
+                .with_context(|| format!("invalid JSON returned by Intervals.icu: {}", body));
         }
 
         unreachable!("rate-limit retry loop must return")
@@ -519,10 +488,7 @@ impl IntervalsClient {
     }
 }
 
-
-fn parse_retry_after(
-    value: Option<&reqwest::header::HeaderValue>,
-) -> Option<std::time::Duration> {
+fn parse_retry_after(value: Option<&reqwest::header::HeaderValue>) -> Option<std::time::Duration> {
     let value = value?.to_str().ok()?.trim();
     let seconds = value.parse::<u64>().ok()?;
     Some(std::time::Duration::from_secs(seconds))
@@ -537,9 +503,7 @@ fn parse_retry_after(
 fn parse_rate_limit_headers(
     headers: &reqwest::header::HeaderMap,
 ) -> (Option<u64>, Option<u64>, Option<u64>, Option<u64>) {
-    fn pair(
-        value: Option<&reqwest::header::HeaderValue>,
-    ) -> (Option<u64>, Option<u64>) {
+    fn pair(value: Option<&reqwest::header::HeaderValue>) -> (Option<u64>, Option<u64>) {
         let Some(value) = value else {
             return (None, None);
         };
@@ -556,17 +520,10 @@ fn parse_rate_limit_headers(
         (first, second)
     }
 
-    let (limit_15m, limit_daily) =
-        pair(headers.get("X-RateLimit-Limit"));
-    let (remaining_15m, remaining_daily) =
-        pair(headers.get("X-RateLimit-Remaining"));
+    let (limit_15m, limit_daily) = pair(headers.get("X-RateLimit-Limit"));
+    let (remaining_15m, remaining_daily) = pair(headers.get("X-RateLimit-Remaining"));
 
-    (
-        limit_15m,
-        limit_daily,
-        remaining_15m,
-        remaining_daily,
-    )
+    (limit_15m, limit_daily, remaining_15m, remaining_daily)
 }
 
 fn parse_datetime(value: &str) -> Result<DateTime<Utc>> {

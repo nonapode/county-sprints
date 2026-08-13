@@ -36,7 +36,10 @@ pub async fn api(
     build(&state.db, query.group_id, offset, limit)
         .await
         .map(|groups| {
-            let returned = groups.iter().map(|group| group.rows.len() as i64).sum::<i64>();
+            let returned = groups
+                .iter()
+                .map(|group| group.rows.len() as i64)
+                .sum::<i64>();
             Json(LeaderboardPage {
                 groups,
                 next_offset: offset + returned,
@@ -52,7 +55,12 @@ pub async fn api(
         })
 }
 
-pub async fn build(db: &PgPool, group_id: Option<i64>, offset: i64, limit: i64) -> Result<Vec<LeaderboardGroup>> {
+pub async fn build(
+    db: &PgPool,
+    group_id: Option<i64>,
+    offset: i64,
+    limit: i64,
+) -> Result<Vec<LeaderboardGroup>> {
     let rows = sqlx::query(
         r#"
         WITH bucketed AS (
