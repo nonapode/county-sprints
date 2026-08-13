@@ -16,8 +16,6 @@ pub struct Config {
     pub intervals_webhook_secret: Option<String>,
 
     pub cookie_secure: bool,
-
-    pub dev_sync_days: i64,
 }
 
 impl Config {
@@ -50,15 +48,6 @@ impl Config {
             .parse::<bool>()
             .context("COOKIE_SECURE must be true or false")?;
 
-        let dev_sync_days = env::var("DEV_SYNC_DAYS")
-            .unwrap_or_else(|_| "30".to_string())
-            .parse::<i64>()
-            .context("DEV_SYNC_DAYS must be an integer")?;
-
-        if dev_sync_days <= 0 {
-            anyhow::bail!("DEV_SYNC_DAYS must be greater than zero");
-        }
-
         Ok(Self {
             database_url,
             bind_address,
@@ -73,15 +62,7 @@ impl Config {
             intervals_webhook_secret,
 
             cookie_secure,
-
-            dev_sync_days,
         })
-    }
-
-    pub fn require_api_key(&self) -> Result<&str> {
-        self.intervals_api_key
-            .as_deref()
-            .context("INTERVALS_API_KEY is not configured")
     }
 }
 
