@@ -35,6 +35,10 @@ pub async fn start(State(state): State<AppState>) -> impl IntoResponse {
         return "internal error".into_response();
     }
 
+    if let Err(error) = db::delete_expired_sessions(&state.db).await {
+        tracing::error!(%error, "cannot clean expired sessions");
+    }
+
     if let Err(error) = sqlx::query("INSERT INTO oauth_states(state) VALUES ($1)")
         .bind(&oauth_state)
         .execute(&state.db)

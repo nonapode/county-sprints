@@ -38,6 +38,7 @@ pub async fn athlete_for_session(db: &PgPool, token: &str) -> Result<Option<(i64
         FROM sessions s
         JOIN athletes a ON a.id = s.athlete_id
         WHERE s.token_hash = $1
+          AND s.created_at > now() - interval '1 day'
         "#,
     )
     .bind(&hash)
@@ -89,6 +90,7 @@ pub async fn session_athlete(db: &PgPool, token: &str) -> Result<Option<SessionA
         JOIN athletes a
           ON a.id = s.athlete_id
         WHERE s.token_hash = $1
+          AND s.created_at > now() - interval '1 day'
         "#,
     )
     .bind(&hash)
@@ -338,6 +340,23 @@ pub async fn mark_activity_processed(
     )
     .bind(activity_id)
     .execute(&mut **tx)
+    .await?;
+
+    Ok(())
+}
+
+/// Remove sessions past their 1-day validity window.
+///
+/// Expired sessions are already rejected by `session_athlete` /
+/// `athlete_for_session`; this just keeps the table from growing forever.
+pub async fn delete_expired_sessions(db: &PgPool) -> Result<()> {
+    sqlx::query(
+        r#"
+        DELETE FROM sessions
+        WHERE created_at <= now() - interval '1 day'
+        "#,
+    )
+    .execute(db)
     .await?;
 
     Ok(())
