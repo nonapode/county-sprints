@@ -58,10 +58,18 @@ impl IntervalsClient {
         self.config.intervals_base_url.trim_end_matches('/')
     }
 
-    fn authentication_token(&self) -> Result<&str> {
+    /// Return the identifier used for Intervals.icu's application-level
+    /// rate limiting. Personal API keys are limited per API-key caller.
+    /// OAuth requests are rate-limited per OAuth client app, not per access
+    /// token, so all tokens belonging to this application share one bucket.
+    fn rate_limit_caller(&self) -> Result<String> {
         match self.authentication.as_ref() {
-            Some(Authentication::ApiKey(token))
-            | Some(Authentication::Bearer(token)) => Ok(token),
+            Some(Authentication::ApiKey(token)) => Ok(token.clone()),
+            Some(Authentication::Bearer(token)) => Ok(self
+                .config
+                .intervals_client_id
+                .clone()
+                .unwrap_or_else(|| token.clone())),
             None => Err(anyhow!(
                 "Intervals.icu authentication is not configured"
             )),
@@ -94,39 +102,103 @@ impl IntervalsClient {
     }
 
     async fn get_json(&self, url: String) -> Result<Value> {
-        let token = self.authentication_token()?;
-        let semaphore = self
+        let caller = self.rate_limit_caller()?;
+        let limiters = self
             .config
-            .intervals_request_limiters
-            .semaphore(token);
+            .intervals_rate_limiters
+            .clone();
 
-        // The permit covers the complete active request, including reading
-        // the response body. This enforces a real concurrency limit rather
-        // than merely limiting request creation.
-        let _permit = semaphore
-            .acquire()
-            .await
-            .context("Intervals.icu request limiter closed")?;
+        // Intervals.icu enforces an additional limit of ten calls/sec per
+        // source IP. Pace every request start globally for this process.
+        const MAX_RATE_LIMIT_RETRIES: usize = 3;
 
-        let response = self
-            .authenticated(self.client.get(&url))?
-            .send()
-            .await
-            .context("Intervals.icu request failed")?;
+        for attempt in 0..=MAX_RATE_LIMIT_RETRIES {
+            // Retry-After backoff is scoped to the API-key caller or OAuth
+            // client app, while the ten-calls/sec limit is scoped to the
+            // source IP. Apply both gates before each actual request.
+            limiters.wait_for_caller(&caller).await;
+            limiters.wait_for_ip_slot().await;
 
-        let status = response.status();
+            let response = self
+                .authenticated(self.client.get(&url))?
+                .send()
+                .await
+                .context("Intervals.icu request failed")?;
 
-        let body = response
-            .text()
-            .await
-            .context("cannot read Intervals.icu response")?;
+            let status = response.status();
+            let retry_after =
+                parse_retry_after(response.headers().get("Retry-After"));
+            let rate_limit =
+                parse_rate_limit_headers(response.headers());
 
-        if !status.is_success() {
-            return Err(anyhow!("Intervals.icu returned HTTP {}: {}", status, body));
+            if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+                let body = response
+                    .text()
+                    .await
+                    .context("cannot read Intervals.icu 429 response")?;
+
+                let Some(delay) = retry_after else {
+                    return Err(anyhow!(
+                        "Intervals.icu returned HTTP 429 without Retry-After: {}",
+                        body
+                    ));
+                };
+
+                limiters.block_caller(&caller, delay);
+
+                tracing::warn!(
+                    attempt,
+                    retry_after_seconds = delay.as_secs(),
+                    rate_limit_15m = rate_limit.0,
+                    rate_limit_daily = rate_limit.1,
+                    remaining_15m = rate_limit.2,
+                    remaining_daily = rate_limit.3,
+                    "Intervals.icu rate limit reached; waiting before retry"
+                );
+
+                if attempt == MAX_RATE_LIMIT_RETRIES {
+                    return Err(anyhow!(
+                        "Intervals.icu returned HTTP 429 after {} retries: {}",
+                        MAX_RATE_LIMIT_RETRIES,
+                        body
+                    ));
+                }
+
+                continue;
+            }
+
+            let body = response
+                .text()
+                .await
+                .context("cannot read Intervals.icu response")?;
+
+            if !status.is_success() {
+                return Err(anyhow!(
+                    "Intervals.icu returned HTTP {}: {}",
+                    status,
+                    body
+                ));
+            }
+
+            tracing::debug!(
+                status = %status,
+                rate_limit_15m = rate_limit.0,
+                rate_limit_daily = rate_limit.1,
+                remaining_15m = rate_limit.2,
+                remaining_daily = rate_limit.3,
+                "Intervals.icu request completed"
+            );
+
+            return serde_json::from_str(&body)
+                .with_context(|| {
+                    format!(
+                        "invalid JSON returned by Intervals.icu: {}",
+                        body
+                    )
+                });
         }
 
-        serde_json::from_str(&body)
-            .with_context(|| format!("invalid JSON returned by Intervals.icu: {}", body))
+        unreachable!("rate-limit retry loop must return")
     }
 
     /// Get the athlete belonging to the configured API key.
@@ -427,6 +499,56 @@ impl IntervalsClient {
 
         Ok((access_token, scope, athlete_id, display_name))
     }
+}
+
+
+fn parse_retry_after(
+    value: Option<&reqwest::header::HeaderValue>,
+) -> Option<std::time::Duration> {
+    let value = value?.to_str().ok()?.trim();
+    let seconds = value.parse::<u64>().ok()?;
+    Some(std::time::Duration::from_secs(seconds))
+}
+
+/// Parse the two rate-limit headers returned by Intervals.icu:
+///
+///     X-RateLimit-Limit: <15m>,<daily>
+///     X-RateLimit-Remaining: <15m>,<daily>
+///
+/// Missing or malformed headers are represented as `None` values.
+fn parse_rate_limit_headers(
+    headers: &reqwest::header::HeaderMap,
+) -> (Option<u64>, Option<u64>, Option<u64>, Option<u64>) {
+    fn pair(
+        value: Option<&reqwest::header::HeaderValue>,
+    ) -> (Option<u64>, Option<u64>) {
+        let Some(value) = value else {
+            return (None, None);
+        };
+
+        let Ok(value) = value.to_str() else {
+            return (None, None);
+        };
+
+        let mut parts = value.split(',').map(str::trim);
+
+        let first = parts.next().and_then(|value| value.parse().ok());
+        let second = parts.next().and_then(|value| value.parse().ok());
+
+        (first, second)
+    }
+
+    let (limit_15m, limit_daily) =
+        pair(headers.get("X-RateLimit-Limit"));
+    let (remaining_15m, remaining_daily) =
+        pair(headers.get("X-RateLimit-Remaining"));
+
+    (
+        limit_15m,
+        limit_daily,
+        remaining_15m,
+        remaining_daily,
+    )
 }
 
 fn parse_datetime(value: &str) -> Result<DateTime<Utc>> {
