@@ -1,4 +1,5 @@
-/target
-/.pgdata
-/.pgsocket
-.env
+*
+!src/
+!src/**/*.rs
+!migrations/
+!migrations/*.sql
