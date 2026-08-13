@@ -6,31 +6,51 @@ use serde_json::Value;
 use crate::config::Config;
 
 #[derive(Clone)]
+enum Authentication {
+    ApiKey(String),
+    Bearer(String),
+}
+
+#[derive(Clone)]
 pub struct IntervalsClient {
     client: Client,
     config: Config,
-    api_key: Option<String>,
+    authentication: Option<Authentication>,
 }
 
 impl IntervalsClient {
     pub fn new(config: Config) -> Self {
-        let api_key = config.intervals_api_key.clone();
+        let authentication = config
+            .intervals_api_key
+            .clone()
+            .map(Authentication::ApiKey);
 
         Self {
             client: Client::new(),
             config,
-            api_key,
+            authentication,
         }
     }
 
     /// Create a client using an explicitly supplied personal API key.
-    ///
-    /// Primarily used by /dev/sync/{api_key}/{athlete_id}.
     pub fn with_api_key(config: Config, api_key: impl Into<String>) -> Self {
         Self {
             client: Client::new(),
             config,
-            api_key: Some(api_key.into()),
+            authentication: Some(Authentication::ApiKey(api_key.into())),
+        }
+    }
+
+    /// Create a client using an OAuth access token.
+    /// Requests are authenticated with HTTP Bearer auth.
+    pub fn with_access_token(
+        config: Config,
+        access_token: impl Into<String>,
+    ) -> Self {
+        Self {
+            client: Client::new(),
+            config,
+            authentication: Some(Authentication::Bearer(access_token.into())),
         }
     }
 
@@ -38,10 +58,14 @@ impl IntervalsClient {
         self.config.intervals_base_url.trim_end_matches('/')
     }
 
-    fn api_key(&self) -> Result<&str> {
-        self.api_key
-            .as_deref()
-            .context("Intervals.icu API key is not configured")
+    fn authentication_token(&self) -> Result<&str> {
+        match self.authentication.as_ref() {
+            Some(Authentication::ApiKey(token))
+            | Some(Authentication::Bearer(token)) => Ok(token),
+            None => Err(anyhow!(
+                "Intervals.icu authentication is not configured"
+            )),
+        }
     }
 
     fn api_url(&self, path: &str) -> String {
@@ -52,11 +76,38 @@ impl IntervalsClient {
         )
     }
 
-    fn authenticated(&self, request: reqwest::RequestBuilder) -> Result<reqwest::RequestBuilder> {
-        Ok(request.basic_auth("API_KEY", Some(self.api_key()?)))
+    fn authenticated(
+        &self,
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::RequestBuilder> {
+        match self.authentication.as_ref() {
+            Some(Authentication::ApiKey(token)) => {
+                Ok(request.basic_auth("API_KEY", Some(token)))
+            }
+            Some(Authentication::Bearer(token)) => {
+                Ok(request.bearer_auth(token))
+            }
+            None => Err(anyhow!(
+                "Intervals.icu authentication is not configured"
+            )),
+        }
     }
 
     async fn get_json(&self, url: String) -> Result<Value> {
+        let token = self.authentication_token()?;
+        let semaphore = self
+            .config
+            .intervals_request_limiters
+            .semaphore(token);
+
+        // The permit covers the complete active request, including reading
+        // the response body. This enforces a real concurrency limit rather
+        // than merely limiting request creation.
+        let _permit = semaphore
+            .acquire()
+            .await
+            .context("Intervals.icu request limiter closed")?;
+
         let response = self
             .authenticated(self.client.get(&url))?
             .send()

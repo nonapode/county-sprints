@@ -1029,7 +1029,7 @@ pub async fn process_activity(
         ));
     }
 
-    let client = IntervalsClient::with_api_key(state.config.clone(), access_token);
+    let client = IntervalsClient::with_access_token(state.config.clone(), access_token);
 
     process_activity_with_client(state, intervals_athlete_id, activity_id, &client).await
 }

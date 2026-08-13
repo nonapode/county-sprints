@@ -1,5 +1,47 @@
 use anyhow::{Context, Result};
-use std::env;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    env,
+    sync::{Arc, Mutex},
+};
+use tokio::sync::Semaphore;
+
+const MAX_ACTIVE_REQUESTS_PER_TOKEN: usize = 5;
+
+#[derive(Clone, Debug)]
+pub struct TokenRequestLimiters {
+    inner: Arc<Mutex<HashMap<[u8; 32], Arc<Semaphore>>>>,
+}
+
+impl Default for TokenRequestLimiters {
+    fn default() -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+}
+
+impl TokenRequestLimiters {
+    pub fn semaphore(&self, token: &str) -> Arc<Semaphore> {
+        let digest = Sha256::digest(token.as_bytes());
+        let key: [u8; 32] = digest.into();
+
+        let mut limiters = self
+            .inner
+            .lock()
+            .expect("token request limiter mutex poisoned");
+
+        limiters
+            .entry(key)
+            .or_insert_with(|| {
+                Arc::new(Semaphore::new(
+                    MAX_ACTIVE_REQUESTS_PER_TOKEN,
+                ))
+            })
+            .clone()
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -16,6 +58,10 @@ pub struct Config {
     pub intervals_webhook_secret: Option<String>,
 
     pub cookie_secure: bool,
+
+    /// Shared per-credential concurrency limit for Intervals.icu requests.
+    /// Each API/OAuth credential is limited to five active requests.
+    pub intervals_request_limiters: TokenRequestLimiters,
 }
 
 impl Config {
@@ -62,6 +108,8 @@ impl Config {
             intervals_webhook_secret,
 
             cookie_secure,
+
+            intervals_request_limiters: TokenRequestLimiters::default(),
         })
     }
 }
@@ -78,4 +126,59 @@ fn required(name: &str) -> Result<String> {
 
 fn optional(name: &str) -> Option<String> {
     env::var(name).ok().filter(|value| !value.trim().is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TokenRequestLimiters;
+    use std::sync::Arc;
+    use tokio::time::{Duration, timeout};
+
+    #[tokio::test]
+    async fn allows_at_most_five_active_requests_per_token() {
+        let limiters = TokenRequestLimiters::default();
+        let semaphore = limiters.semaphore("same-token");
+
+        let mut permits = Vec::new();
+        for _ in 0..5 {
+            permits.push(
+                semaphore
+                    .clone()
+                    .acquire_owned()
+                    .await
+                    .expect("semaphore should be open"),
+            );
+        }
+
+        let sixth = timeout(
+            Duration::from_millis(20),
+            semaphore.clone().acquire_owned(),
+        )
+        .await;
+
+        assert!(sixth.is_err(), "sixth request must wait");
+
+        drop(permits.pop());
+
+        let sixth = timeout(
+            Duration::from_millis(100),
+            semaphore.acquire_owned(),
+        )
+        .await
+        .expect("a freed permit should become available")
+        .expect("semaphore should be open");
+
+        drop(sixth);
+    }
+
+    #[test]
+    fn different_tokens_get_independent_limiters() {
+        let limiters = TokenRequestLimiters::default();
+        let first = limiters.semaphore("token-a");
+        let second = limiters.semaphore("token-b");
+
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert_eq!(first.available_permits(), 5);
+        assert_eq!(second.available_permits(), 5);
+    }
 }
