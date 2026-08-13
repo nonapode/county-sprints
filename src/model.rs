@@ -64,6 +64,13 @@ pub struct LeaderboardGroup {
 }
 
 #[derive(Debug, Serialize, Clone)]
+pub struct LeaderboardPage {
+    pub groups: Vec<LeaderboardGroup>,
+    pub next_offset: i64,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Serialize, Clone)]
 pub struct ActivityCrossing {
     pub crossing_time: DateTime<Utc>,
     pub from_county: String,
