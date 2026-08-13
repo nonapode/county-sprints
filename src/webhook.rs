@@ -59,14 +59,21 @@ pub async fn receive(
     let state_clone = state.clone();
 
     tokio::spawn(async move {
-        if let Err(error) =
-            crate::process_activity(state_clone, athlete_id, activity_id.clone()).await
-        {
-            tracing::error!(
-                %error,
-                activity_id = %activity_id,
-                "failed to process webhook activity"
-            );
+        match crate::process_activity(state_clone, athlete_id, activity_id.clone()).await {
+            Ok(crossings) => {
+                tracing::info!(
+                    activity_id = %activity_id,
+                    crossings,
+                    "webhook activity processed"
+                );
+            }
+            Err(error) => {
+                tracing::error!(
+                    %error,
+                    activity_id = %activity_id,
+                    "failed to process webhook activity"
+                );
+            }
         }
     });
 
