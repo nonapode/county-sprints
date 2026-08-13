@@ -2,6 +2,7 @@ mod auth;
 mod config;
 mod db;
 mod geo;
+mod html;
 mod intervals;
 mod leaderboard;
 mod model;
@@ -225,8 +226,8 @@ a {{
 </p>
 </body>
 </html>"#,
-        web_escape(&session.display_name),
-        web_escape(&session.intervals_athlete_id),
+        html::escape(&session.display_name),
+        html::escape(&session.intervals_athlete_id),
         url_segment(&session.intervals_athlete_id),
     );
 
@@ -388,7 +389,7 @@ input[type="datetime-local"] {
 
     html.push_str(&format!(
         "<h1>Sync: {}</h1>",
-        web_escape(&session.display_name)
+        html::escape(&session.display_name)
     ));
 
     html.push_str(
@@ -465,8 +466,8 @@ input[type="datetime-local"] {
 </form>
 </div>"#,
             url_segment(&athlete_id),
-            web_escape(&oldest_input),
-            web_escape(&newest_input),
+            html::escape(&oldest_input),
+            html::escape(&newest_input),
         ));
     }
 
@@ -494,9 +495,9 @@ input[type="datetime-local"] {
 {} · {} · {}
 </div>
 </div>"#,
-            web_escape(&activity.name),
-            web_escape(&activity.activity_type),
-            web_escape(activity.start_time.as_deref().unwrap_or("")),
+            html::escape(&activity.name),
+            html::escape(&activity.activity_type),
+            html::escape(activity.start_time.as_deref().unwrap_or("")),
             distance,
         ));
 
@@ -557,7 +558,7 @@ Aktivität {} wurde importiert.
 </body>
 </html>"#,
         url_segment(&athlete_id),
-        web_escape(&activity_id),
+        html::escape(&activity_id),
         url_segment(&athlete_id),
     )))
 }
@@ -726,15 +727,6 @@ fn http_error(error: anyhow::Error) -> (axum::http::StatusCode, String) {
         axum::http::StatusCode::INTERNAL_SERVER_ERROR,
         error.to_string(),
     )
-}
-
-fn web_escape(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
 }
 
 fn url_segment(value: &str) -> String {

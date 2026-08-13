@@ -10,7 +10,7 @@ use rand::{
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::{AppState, db, intervals::IntervalsClient};
+use crate::{AppState, db, html, intervals::IntervalsClient};
 
 #[derive(Debug, Deserialize)]
 pub struct OAuthCallback {
@@ -209,7 +209,7 @@ button{{background:#2563eb;color:white;border:0;border-radius:8px;padding:.7rem 
 </div>
 </body>
 </html>"#,
-        escape_html(message)
+        html::escape(message)
     )
 }
 
@@ -314,13 +314,4 @@ pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> impl IntoR
     let jar = jar.remove(Cookie::build("county_session").path("/"));
 
     (jar, Redirect::to("/")).into_response()
-}
-
-fn escape_html(value: &str) -> String {
-    value
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#39;")
 }
