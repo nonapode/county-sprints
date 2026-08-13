@@ -210,6 +210,24 @@ impl IntervalsClient {
         self.get_json(url).await
     }
 
+    /// List athletes the API-key caller is following or coaching,
+    /// including the caller.
+    ///
+    /// GET /api/v1/athletes
+    ///
+    /// Intervals.icu requires API-key authentication for this endpoint;
+    /// bearer/OAuth authentication is not supported.
+    pub async fn athletes(&self) -> Result<Value> {
+        if !matches!(self.authentication, Some(Authentication::ApiKey(_))) {
+            return Err(anyhow!(
+                "Intervals.icu GET /api/v1/athletes requires API-key authentication"
+            ));
+        }
+
+        let url = self.api_url("athletes");
+        self.get_json(url).await
+    }
+
     /// Get a specific athlete.
     pub async fn athlete(&self, athlete_id: &str) -> Result<Value> {
         let url = self.api_url(&format!("athlete/{athlete_id}"));

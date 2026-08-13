@@ -161,16 +161,19 @@ async fn sync_index(
     State(state): State<AppState>,
     jar: axum_extra::extract::cookie::CookieJar,
 ) -> Result<Html<String>, (axum::http::StatusCode, String)> {
-    let cookie = jar
-        .get("county_session")
-        .ok_or_else(|| http_error(anyhow!("not authenticated")))?;
-
-    let athletes = db::session_accessible_athletes(
-        &state.db,
-        cookie.value(),
-    )
+    let session = current_session_athlete(&state, &jar)
     .await
     .map_err(http_error)?;
+
+    let client =
+        IntervalsClient::with_api_key(state.config.clone(), session.access_token.clone());
+    let athletes = client
+        .athletes()
+        .await
+        .map_err(http_error)?;
+    let athletes = athletes
+        .as_array()
+        .ok_or_else(|| http_error(anyhow!("athletes response is not an array")))?;
 
     let mut html = String::from(
         r#"<!doctype html>
@@ -228,20 +231,35 @@ a {
     if athletes.is_empty() {
         html.push_str(
             r#"<div class="card notice">
-              Keine für diesen Authentication-Token bekannten Athleten.
+              Keine für diesen API-Key zugänglichen Athleten.
             </div>"#,
         );
     } else {
         html.push_str(&format!(
             r#"<div class="card small">
-              {} Athlet{} für diesen Authentication-Token bekannt.
+              {} zugängliche{} Athlet{} gefunden.
             </div>
             <div class="grid">"#,
             athletes.len(),
+            if athletes.len() == 1 { "" } else { "n" },
             if athletes.len() == 1 { "" } else { "en" },
         ));
 
         for athlete in athletes {
+            let athlete_id = athlete
+                .get("id")
+                .and_then(Value::as_str)
+                .or_else(|| athlete.get("id").and_then(Value::as_i64).map(|_| ""))
+                .unwrap_or("");
+            if athlete_id.is_empty() {
+                continue;
+            }
+            let display_name = athlete
+                .get("name")
+                .or_else(|| athlete.get("display_name"))
+                .and_then(Value::as_str)
+                .unwrap_or(athlete_id);
+
             html.push_str(&format!(
                 r#"<div class="card">
   <h2>{}</h2>
@@ -252,9 +270,9 @@ a {
     </a>
   </p>
 </div>"#,
-                html::escape(&athlete.display_name),
-                html::escape(&athlete.intervals_athlete_id),
-                url_segment(&athlete.intervals_athlete_id),
+                html::escape(display_name),
+                html::escape(athlete_id),
+                url_segment(athlete_id),
             ));
         }
 
