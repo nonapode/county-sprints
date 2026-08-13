@@ -1031,27 +1031,25 @@ pub async fn process_activity_with_client(
 
     let mut crossing_count = 0usize;
 
-    for pair in points.windows(2) {
-        let crossings = geo::crossings_between(&state.db, &pair[0], &pair[1]).await?;
+    let crossings = geo::crossings_for_track(&state.db, &points).await?;
 
-        for crossing in crossings {
-            let interval = IntervalsClient::matching_interval(&activity, crossing.track_index);
+    for crossing in crossings {
+        let interval = IntervalsClient::matching_interval(&activity, crossing.track_index);
 
-            db::save_crossing(&mut tx, activity_db_id, &crossing, interval.as_ref()).await?;
+        db::save_crossing(&mut tx, activity_db_id, &crossing, interval.as_ref()).await?;
 
-            crossing_count += 1;
+        crossing_count += 1;
 
-            tracing::info!(
-                activity_id = %activity_id,
-                time = %crossing.crossing_time,
-                from = crossing.from_county_id,
-                to = crossing.to_county_id,
-                track_index = crossing.track_index,
-                lat = crossing.lat,
-                lon = crossing.lon,
-                "county crossing detected"
-            );
-        }
+        tracing::info!(
+            activity_id = %activity_id,
+            time = %crossing.crossing_time,
+            from = crossing.from_county_id,
+            to = crossing.to_county_id,
+            track_index = crossing.track_index,
+            lat = crossing.lat,
+            lon = crossing.lon,
+            "county crossing detected"
+        );
     }
 
     db::mark_activity_processed(&mut tx, activity_db_id).await?;
